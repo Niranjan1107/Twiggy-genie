@@ -25,15 +25,6 @@ let cachedRedirectPromise: Promise<UserCredential | null> | null = null;
 const googleAuthProvider = new GoogleAuthProvider();
 googleAuthProvider.setCustomParameters({ prompt: 'select_account' });
 
-const PRODUCTION_AUTH_DOMAIN = 'twiggy-genie-t56t.onrender.com';
-
-function applyRuntimeAuthDomain(config: PublicFirebaseConfig): PublicFirebaseConfig {
-  if (typeof window !== 'undefined' && window.location.hostname === PRODUCTION_AUTH_DOMAIN) {
-    return { ...config, authDomain: PRODUCTION_AUTH_DOMAIN };
-  }
-  return config;
-}
-
 function readViteFirebaseConfig(): PublicFirebaseConfig | null {
   const apiKey = import.meta.env.VITE_FIREBASE_API_KEY?.trim();
   const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID?.trim();
@@ -44,14 +35,14 @@ function readViteFirebaseConfig(): PublicFirebaseConfig | null {
     return null;
   }
 
-  return applyRuntimeAuthDomain({
+  return {
     apiKey,
     projectId,
     authDomain,
     appId,
     storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET?.trim() || undefined,
     messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim() || undefined,
-  });
+  };
 }
 
 async function resolvePublicFirebaseConfig(): Promise<PublicFirebaseConfig | null> {
@@ -66,7 +57,7 @@ async function resolvePublicFirebaseConfig(): Promise<PublicFirebaseConfig | nul
       config?: PublicFirebaseConfig | null;
     };
     if (data.configured && data.config?.apiKey && data.config?.projectId) {
-      return applyRuntimeAuthDomain(data.config);
+      return data.config;
     }
     return null;
   } catch {

@@ -92,7 +92,6 @@ app.use(
 // Transparently proxies same-origin /__/auth/* requests to the Firebase Auth handler
 // so redirect sign-in works in browsers that block third-party storage.
 const FIREBASE_AUTH_PROXY_ORIGIN = 'https://helical-grid-dz37z.firebaseapp.com';
-const PRODUCTION_AUTH_DOMAIN = 'twiggy-genie-t56t.onrender.com';
 
 const HOP_BY_HOP_HEADERS = new Set([
   'connection',
@@ -232,11 +231,7 @@ app.get('/api/health', async (_req: Request, res: Response) => {
 
 // Public Firebase Web Client configuration (env vars first, then gitignored local file).
 // Never returns server secrets, DB credentials, GEMINI_API_KEY, or admin private keys.
-app.get('/api/firebase-config', (req: Request, res: Response) => {
-  const isProdRenderHost = req.hostname === PRODUCTION_AUTH_DOMAIN;
-  const resolveAuthDomain = (fallback: string) =>
-    isProdRenderHost ? PRODUCTION_AUTH_DOMAIN : fallback;
-
+app.get('/api/firebase-config', (_req: Request, res: Response) => {
   const envApiKey = process.env['VITE_FIREBASE_API_KEY']?.trim();
   const envProjectId =
     process.env['VITE_FIREBASE_PROJECT_ID']?.trim() ||
@@ -250,7 +245,7 @@ app.get('/api/firebase-config', (req: Request, res: Response) => {
       config: {
         apiKey: envApiKey,
         projectId: envProjectId,
-        authDomain: resolveAuthDomain(envAuthDomain),
+        authDomain: envAuthDomain,
         appId: envAppId,
         storageBucket: process.env['VITE_FIREBASE_STORAGE_BUCKET']?.trim() || undefined,
         messagingSenderId: process.env['VITE_FIREBASE_MESSAGING_SENDER_ID']?.trim() || undefined,
@@ -271,7 +266,7 @@ app.get('/api/firebase-config', (req: Request, res: Response) => {
           config: {
             apiKey: raw['apiKey'],
             projectId: raw['projectId'],
-            authDomain: resolveAuthDomain(defaultAuthDomain),
+            authDomain: defaultAuthDomain,
             appId: typeof raw['appId'] === 'string' ? raw['appId'] : '',
             storageBucket: typeof raw['storageBucket'] === 'string' ? raw['storageBucket'] : undefined,
             messagingSenderId:
