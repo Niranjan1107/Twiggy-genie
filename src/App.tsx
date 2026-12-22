@@ -11,6 +11,7 @@ import {
   ShoppingBag,
 } from 'lucide-react';
 import {
+  consumeGoogleRedirectPending,
   getFirebaseAuth,
   firebaseSignOut,
   resolveGoogleRedirectResult,
@@ -131,18 +132,24 @@ export default function App() {
       setUser(data.user);
       setProfile(data.profile);
       setFavorites(data.favorites ?? []);
-      const c = await apiFetch<CartView>('/api/cart', {
-        requireAuth: true,
-        ...(explicitIdToken
-          ? { headers: { Authorization: `Bearer ${explicitIdToken}` } }
-          : {}),
-      });
-      setCart(c);
+      try {
+        const c = await apiFetch<CartView>('/api/cart', {
+          requireAuth: true,
+          ...(explicitIdToken
+            ? { headers: { Authorization: `Bearer ${explicitIdToken}` } }
+            : {}),
+        });
+        setCart(c);
+      } catch {
+        // Keep the authenticated session even if cart hydration fails transiently
+      }
       if (fromRedirect) {
         setAuthModalOpen(false);
         pushToast('success', `Signed in as ${data.user.displayName}`);
+        setRoute((prev) => (prev === 'home' ? 'explore' : prev));
       }
-    } catch {
+    } catch (err) {
+      console.error('Session hydration failed:', err);
       if (firebaseUid) {
         lastHydratedFirebaseUidRef.current = null;
       }
@@ -150,7 +157,11 @@ export default function App() {
       setProfile(null);
       setCart(null);
       if (fromRedirect) {
-        pushToast('error', 'Could not complete Google sign-in. Please try again.');
+        const detail = err instanceof Error ? err.message : '';
+        pushToast(
+          'error',
+          detail || 'Could not complete Google sign-in. Please try again.'
+        );
       }
     } finally {
       if (firebaseUid && hydratingFirebaseUidRef.current === firebaseUid) {
@@ -167,16 +178,20 @@ export default function App() {
       const fbAuth = await getFirebaseAuth();
       if (!active || !fbAuth) return;
 
+      let redirectPendingForFallback = consumeGoogleRedirectPending();
+
       // Handle Google redirect completion once per page load
       try {
         const redirectResult = await resolveGoogleRedirectResult();
         if (!active) return;
         if (redirectResult?.user) {
+          redirectPendingForFallback = false;
           setMemorySessionToken(null);
           const idToken = await redirectResult.user.getIdToken();
           await hydrateUserSession(redirectResult.user.uid, idToken, true);
         }
       } catch (err) {
+        redirectPendingForFallback = false;
         if (active) {
           const msg =
             err instanceof Error ? err.message : 'Google sign-in failed. Please try again.';
@@ -190,7 +205,9 @@ export default function App() {
       unsub = onAuthStateChanged(fbAuth, (fbUser) => {
         if (!active || getMemorySessionToken()) return;
         if (fbUser) {
-          void hydrateUserSession(fbUser.uid);
+          const fromRedirectFallback = redirectPendingForFallback;
+          redirectPendingForFallback = false;
+          void hydrateUserSession(fbUser.uid, undefined, fromRedirectFallback);
         } else {
           lastHydratedFirebaseUidRef.current = null;
         }

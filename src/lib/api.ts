@@ -43,12 +43,13 @@ export async function apiFetch<T>(
   options: RequestInit & { requireAuth?: boolean } = {}
 ): Promise<T> {
   const headers = new Headers(options.headers);
-  const token = await getActiveBearerToken();
-
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
-  } else if (options.requireAuth) {
-    throw new ApiError('Please sign in to continue.', 401, 'UNAUTHORIZED');
+  if (!headers.has('Authorization')) {
+    const token = await getActiveBearerToken();
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    } else if (options.requireAuth) {
+      throw new ApiError('Please sign in to continue.', 401, 'UNAUTHORIZED');
+    }
   }
 
   if (typeof options.body === 'string' && !headers.has('Content-Type')) {

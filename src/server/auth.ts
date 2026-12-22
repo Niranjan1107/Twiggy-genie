@@ -293,7 +293,10 @@ export async function resolveBearerUser(
       email,
       displayName,
     });
-  } catch {
+  } catch (err) {
+    const code = (err as { code?: string })?.code ?? 'unknown';
+    const message = err instanceof Error ? err.message : String(err);
+    console.warn(`Firebase ID token verification failed (${code}): ${message}`);
     return null;
   }
 }

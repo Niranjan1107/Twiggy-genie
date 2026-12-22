@@ -88,6 +88,116 @@ app.use(
   })
 );
 
+// ---------------- FIREBASE AUTH REVERSE PROXY (/__/auth/*) ----------------
+// Transparently proxies same-origin /__/auth/* requests to the Firebase Auth handler
+// so redirect sign-in works in browsers that block third-party storage.
+const FIREBASE_AUTH_PROXY_ORIGIN = 'https://helical-grid-dz37z.firebaseapp.com';
+const PRODUCTION_AUTH_DOMAIN = 'twiggy-genie-t56t.onrender.com';
+
+const HOP_BY_HOP_HEADERS = new Set([
+  'connection',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+  'host',
+  'content-length',
+]);
+
+app.use('/__/auth', async (req: Request, res: Response) => {
+  try {
+    const rawUrl = req.originalUrl || '';
+    const qIdx = rawUrl.indexOf('?');
+    const rawPath = qIdx >= 0 ? rawUrl.slice(0, qIdx) : rawUrl;
+    const rawQuery = qIdx >= 0 ? rawUrl.slice(qIdx) : '';
+
+    // Strictly pin path under /__/auth/ and reject traversal/scheme tricks (SSRF defense)
+    if (
+      !rawPath.startsWith('/__/auth/') ||
+      rawPath.includes('..') ||
+      rawPath.includes('\\') ||
+      rawPath.includes('@') ||
+      rawPath.includes('://')
+    ) {
+      res.status(400).send('Invalid auth proxy path.');
+      return;
+    }
+
+    const upstreamUrl = new URL(`${rawPath}${rawQuery}`, FIREBASE_AUTH_PROXY_ORIGIN);
+    if (upstreamUrl.origin !== FIREBASE_AUTH_PROXY_ORIGIN || !upstreamUrl.pathname.startsWith('/__/auth/')) {
+      res.status(400).send('Invalid auth proxy target.');
+      return;
+    }
+
+    const forwardHeaders = new Headers();
+    for (const [key, value] of Object.entries(req.headers)) {
+      const lower = key.toLowerCase();
+      if (HOP_BY_HOP_HEADERS.has(lower) || value === undefined) continue;
+      if (Array.isArray(value)) {
+        for (const v of value) forwardHeaders.append(key, v);
+      } else {
+        forwardHeaders.set(key, value);
+      }
+    }
+
+    const method = req.method.toUpperCase();
+    const hasBody = method !== 'GET' && method !== 'HEAD';
+    let body: Buffer | undefined;
+    if (hasBody) {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      }
+      if (chunks.length > 0) {
+        body = Buffer.concat(chunks);
+      }
+    }
+
+    const upstream = await fetch(upstreamUrl, {
+      method,
+      headers: forwardHeaders,
+      body: body ? new Uint8Array(body) : undefined,
+      redirect: 'manual',
+    });
+
+    res.status(upstream.status);
+
+    upstream.headers.forEach((value, key) => {
+      const lower = key.toLowerCase();
+      if (
+        HOP_BY_HOP_HEADERS.has(lower) ||
+        lower === 'content-encoding' ||
+        lower === 'set-cookie'
+      ) {
+        return;
+      }
+      res.setHeader(key, value);
+    });
+
+    const getSetCookie = (upstream.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie;
+    const setCookies = typeof getSetCookie === 'function' ? getSetCookie.call(upstream.headers) : [];
+    if (setCookies.length > 0) {
+      res.setHeader('set-cookie', setCookies);
+    }
+
+    if (method === 'HEAD') {
+      res.end();
+      return;
+    }
+
+    const buffer = Buffer.from(await upstream.arrayBuffer());
+    res.end(buffer);
+  } catch (err) {
+    console.error('Firebase auth proxy error:', err);
+    if (!res.headersSent) {
+      res.status(502).send('Bad gateway');
+    }
+  }
+});
+
 app.use(express.json({ limit: '1mb' }));
 
 // Gentle rate limit for API & MCP protection
@@ -122,7 +232,11 @@ app.get('/api/health', async (_req: Request, res: Response) => {
 
 // Public Firebase Web Client configuration (env vars first, then gitignored local file).
 // Never returns server secrets, DB credentials, GEMINI_API_KEY, or admin private keys.
-app.get('/api/firebase-config', (_req: Request, res: Response) => {
+app.get('/api/firebase-config', (req: Request, res: Response) => {
+  const isProdRenderHost = req.hostname === PRODUCTION_AUTH_DOMAIN;
+  const resolveAuthDomain = (fallback: string) =>
+    isProdRenderHost ? PRODUCTION_AUTH_DOMAIN : fallback;
+
   const envApiKey = process.env['VITE_FIREBASE_API_KEY']?.trim();
   const envProjectId =
     process.env['VITE_FIREBASE_PROJECT_ID']?.trim() ||
@@ -136,7 +250,7 @@ app.get('/api/firebase-config', (_req: Request, res: Response) => {
       config: {
         apiKey: envApiKey,
         projectId: envProjectId,
-        authDomain: envAuthDomain,
+        authDomain: resolveAuthDomain(envAuthDomain),
         appId: envAppId,
         storageBucket: process.env['VITE_FIREBASE_STORAGE_BUCKET']?.trim() || undefined,
         messagingSenderId: process.env['VITE_FIREBASE_MESSAGING_SENDER_ID']?.trim() || undefined,
@@ -150,12 +264,14 @@ app.get('/api/firebase-config', (_req: Request, res: Response) => {
     try {
       const raw = JSON.parse(fs.readFileSync(localConfigPath, 'utf-8')) as Record<string, unknown>;
       if (typeof raw['apiKey'] === 'string' && typeof raw['projectId'] === 'string') {
+        const defaultAuthDomain =
+          typeof raw['authDomain'] === 'string' ? raw['authDomain'] : `${raw['projectId']}.firebaseapp.com`;
         res.json({
           configured: true,
           config: {
             apiKey: raw['apiKey'],
             projectId: raw['projectId'],
-            authDomain: typeof raw['authDomain'] === 'string' ? raw['authDomain'] : `${raw['projectId']}.firebaseapp.com`,
+            authDomain: resolveAuthDomain(defaultAuthDomain),
             appId: typeof raw['appId'] === 'string' ? raw['appId'] : '',
             storageBucket: typeof raw['storageBucket'] === 'string' ? raw['storageBucket'] : undefined,
             messagingSenderId:
@@ -738,7 +854,7 @@ async function startServer() {
     const distDir = path.resolve(process.cwd(), 'dist');
     if (fs.existsSync(distDir)) {
       app.use(express.static(distDir));
-      app.get(/^(?!\/api|\/mcp).*/, (_req, res) => {
+      app.get(/^(?!\/api|\/mcp|\/__\/auth).*/, (_req, res) => {
         res.sendFile(path.join(distDir, 'index.html'));
       });
     }

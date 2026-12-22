@@ -25,6 +25,15 @@ let cachedRedirectPromise: Promise<UserCredential | null> | null = null;
 const googleAuthProvider = new GoogleAuthProvider();
 googleAuthProvider.setCustomParameters({ prompt: 'select_account' });
 
+const PRODUCTION_AUTH_DOMAIN = 'twiggy-genie-t56t.onrender.com';
+
+function applyRuntimeAuthDomain(config: PublicFirebaseConfig): PublicFirebaseConfig {
+  if (typeof window !== 'undefined' && window.location.hostname === PRODUCTION_AUTH_DOMAIN) {
+    return { ...config, authDomain: PRODUCTION_AUTH_DOMAIN };
+  }
+  return config;
+}
+
 function readViteFirebaseConfig(): PublicFirebaseConfig | null {
   const apiKey = import.meta.env.VITE_FIREBASE_API_KEY?.trim();
   const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID?.trim();
@@ -35,14 +44,14 @@ function readViteFirebaseConfig(): PublicFirebaseConfig | null {
     return null;
   }
 
-  return {
+  return applyRuntimeAuthDomain({
     apiKey,
     projectId,
     authDomain,
     appId,
     storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET?.trim() || undefined,
     messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim() || undefined,
-  };
+  });
 }
 
 async function resolvePublicFirebaseConfig(): Promise<PublicFirebaseConfig | null> {
@@ -57,7 +66,7 @@ async function resolvePublicFirebaseConfig(): Promise<PublicFirebaseConfig | nul
       config?: PublicFirebaseConfig | null;
     };
     if (data.configured && data.config?.apiKey && data.config?.projectId) {
-      return data.config;
+      return applyRuntimeAuthDomain(data.config);
     }
     return null;
   } catch {
@@ -77,6 +86,33 @@ export async function getFirebaseAuth(): Promise<Auth | null> {
   return cachedAuthPromise;
 }
 
+const REDIRECT_PENDING_KEY = 'twiggy_google_redirect_pending';
+let consumedRedirectPending: boolean | null = null;
+
+function setRedirectPending(pending: boolean): void {
+  try {
+    if (pending) {
+      sessionStorage.setItem(REDIRECT_PENDING_KEY, '1');
+    } else {
+      sessionStorage.removeItem(REDIRECT_PENDING_KEY);
+    }
+  } catch {
+    // Ignore storage access errors in restricted browsing modes
+  }
+}
+
+export function consumeGoogleRedirectPending(): boolean {
+  if (consumedRedirectPending === null) {
+    try {
+      consumedRedirectPending = sessionStorage.getItem(REDIRECT_PENDING_KEY) === '1';
+      sessionStorage.removeItem(REDIRECT_PENDING_KEY);
+    } catch {
+      consumedRedirectPending = false;
+    }
+  }
+  return consumedRedirectPending;
+}
+
 export async function signInWithGoogle(): Promise<void> {
   const auth = await getFirebaseAuth();
   if (!auth) {
@@ -84,7 +120,14 @@ export async function signInWithGoogle(): Promise<void> {
       'Google Sign-In is not configured for this environment. Please use email/password sign-in or configure Firebase env variables.'
     );
   }
-  await signInWithRedirect(auth, googleAuthProvider);
+  consumedRedirectPending = null;
+  setRedirectPending(true);
+  try {
+    await signInWithRedirect(auth, googleAuthProvider);
+  } catch (err) {
+    setRedirectPending(false);
+    throw err;
+  }
 }
 
 /**
@@ -106,5 +149,7 @@ export async function firebaseSignOut() {
   const auth = await getFirebaseAuth();
   if (!auth) return;
   cachedRedirectPromise = null;
+  consumedRedirectPending = false;
+  setRedirectPending(false);
   return signOut(auth);
 }
