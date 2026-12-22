@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <rect width="32" height="32" rx="8" fill="#FFF9F2"/>
+  <!-- Stylized plate / cloche arc in deep navy -->
+  <path d="M7.5 20.5C7.5 15.8056 11.3056 12 16 12C20.6944 12 24.5 15.8056 24.5 20.5" stroke="#17233B" stroke-width="2.4" stroke-linecap="round"/>
+  <rect x="5.5" y="21.5" width="21" height="2.6" rx="1.3" fill="#17233B"/>
+  <!-- Four-point magical sparkle rising above plate in vibrant orange -->
+  <path d="M16 4.2L17.35 8.15L21.3 9.5L17.35 10.85L16 14.8L14.65 10.85L10.7 9.5L14.65 8.15L16 4.2Z" fill="#F26722"/>
+</svg>

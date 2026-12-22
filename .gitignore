@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+
+# Environment variables & local secrets
+.env
+.env.*
+!.env.example
+
+# Build & generated artifacts
+dist/
+build/
+coverage/
+server.js
+
+# Logs & OS files
+*.log
+.DS_Store
+
+# Local databases, private credentials & runtime Firebase config
+*.sqlite
+*.db
+*.pem
+*.key
+*service-account*.json
+*credentials*.json
+firebase-applet-config.json
+
+# Temporary / workspace-only artifacts
+.aistudio/
+public/assets/aistudio/
+data/twiggy_genie_v1.zip
+eval-reports/

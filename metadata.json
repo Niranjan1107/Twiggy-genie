@@ -1,0 +1,6 @@
+{
+  "name": "Twiggy Genie",
+  "description": "AI-first food ordering ecosystem with Gemini Genie assistant, deterministic dietary & allergen guardrails, remote MCP server, PostgreSQL catalog of 120 restaurants and 3,000 dishes, and live order tracking.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
