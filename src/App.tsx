@@ -10,8 +10,17 @@ import {
   LogOut,
   ShoppingBag,
 } from 'lucide-react';
-import { getFirebaseAuth, firebaseSignOut } from './lib/firebase.ts';
-import { apiFetch, getActiveBearerToken, setMemorySessionToken } from './lib/api.ts';
+import {
+  getFirebaseAuth,
+  firebaseSignOut,
+  resolveGoogleRedirectResult,
+} from './lib/firebase.ts';
+import {
+  apiFetch,
+  getActiveBearerToken,
+  getMemorySessionToken,
+  setMemorySessionToken,
+} from './lib/api.ts';
 import { BrandLogo } from './components/BrandLogo.tsx';
 import { AuthModal } from './components/AuthModal.tsx';
 import { OnboardingModal } from './components/OnboardingModal.tsx';
@@ -53,6 +62,8 @@ export default function App() {
   } | null>(null);
 
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
+  const lastHydratedFirebaseUidRef = useRef<string | null>(null);
+  const hydratingFirebaseUidRef = useRef<string | null>(null);
 
   const pushToast = (tone: ToastItem['tone'], message: string) => {
     const id = `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -89,36 +100,103 @@ export default function App() {
       .catch(() => {});
   }, []);
 
-  const hydrateUserSession = async () => {
+  const hydrateUserSession = async (
+    firebaseUid?: string,
+    explicitIdToken?: string,
+    fromRedirect = false
+  ) => {
+    if (firebaseUid) {
+      if (
+        lastHydratedFirebaseUidRef.current === firebaseUid ||
+        hydratingFirebaseUidRef.current === firebaseUid
+      ) {
+        return;
+      }
+      hydratingFirebaseUidRef.current = firebaseUid;
+    }
     try {
       const data = await apiFetch<{
         user: AuthUser;
         profile: UserProfile;
         favorites: FavoriteDish[];
-      }>('/api/auth/me', { requireAuth: true });
+      }>('/api/auth/me', {
+        requireAuth: true,
+        ...(explicitIdToken
+          ? { headers: { Authorization: `Bearer ${explicitIdToken}` } }
+          : {}),
+      });
+      if (firebaseUid) {
+        lastHydratedFirebaseUidRef.current = firebaseUid;
+      }
       setUser(data.user);
       setProfile(data.profile);
       setFavorites(data.favorites ?? []);
-      const c = await apiFetch<CartView>('/api/cart', { requireAuth: true });
+      const c = await apiFetch<CartView>('/api/cart', {
+        requireAuth: true,
+        ...(explicitIdToken
+          ? { headers: { Authorization: `Bearer ${explicitIdToken}` } }
+          : {}),
+      });
       setCart(c);
+      if (fromRedirect) {
+        setAuthModalOpen(false);
+        pushToast('success', `Signed in as ${data.user.displayName}`);
+      }
     } catch {
+      if (firebaseUid) {
+        lastHydratedFirebaseUidRef.current = null;
+      }
       setUser(null);
       setProfile(null);
       setCart(null);
+      if (fromRedirect) {
+        pushToast('error', 'Could not complete Google sign-in. Please try again.');
+      }
+    } finally {
+      if (firebaseUid && hydratingFirebaseUidRef.current === firebaseUid) {
+        hydratingFirebaseUidRef.current = null;
+      }
     }
   };
 
   useEffect(() => {
     let active = true;
     let unsub: (() => void) | undefined;
-    void getFirebaseAuth().then((fbAuth) => {
+
+    (async () => {
+      const fbAuth = await getFirebaseAuth();
       if (!active || !fbAuth) return;
+
+      // Handle Google redirect completion once per page load
+      try {
+        const redirectResult = await resolveGoogleRedirectResult();
+        if (!active) return;
+        if (redirectResult?.user) {
+          setMemorySessionToken(null);
+          const idToken = await redirectResult.user.getIdToken();
+          await hydrateUserSession(redirectResult.user.uid, idToken, true);
+        }
+      } catch (err) {
+        if (active) {
+          const msg =
+            err instanceof Error ? err.message : 'Google sign-in failed. Please try again.';
+          pushToast('error', msg.replace('Firebase: ', ''));
+        }
+      }
+
+      if (!active) return;
+
+      // Hydrate active Firebase session without interfering with email/password sessions
       unsub = onAuthStateChanged(fbAuth, (fbUser) => {
+        if (!active || getMemorySessionToken()) return;
         if (fbUser) {
-          void hydrateUserSession();
+          void hydrateUserSession(fbUser.uid);
+        } else {
+          lastHydratedFirebaseUidRef.current = null;
         }
       });
-    });
+    })();
+
     return () => {
       active = false;
       unsub?.();
@@ -205,6 +283,8 @@ export default function App() {
       // ignore
     }
     setMemorySessionToken(null);
+    lastHydratedFirebaseUidRef.current = null;
+    hydratingFirebaseUidRef.current = null;
     setUser(null);
     setProfile(null);
     setCart(null);

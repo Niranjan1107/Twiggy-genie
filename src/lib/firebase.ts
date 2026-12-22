@@ -1,10 +1,12 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
-  signInWithPopup,
+  signInWithRedirect,
   signOut,
   type Auth,
+  type UserCredential,
 } from 'firebase/auth';
 
 interface PublicFirebaseConfig {
@@ -18,6 +20,8 @@ interface PublicFirebaseConfig {
 }
 
 let cachedAuthPromise: Promise<Auth | null> | null = null;
+let cachedRedirectPromise: Promise<UserCredential | null> | null = null;
+
 const googleAuthProvider = new GoogleAuthProvider();
 googleAuthProvider.setCustomParameters({ prompt: 'select_account' });
 
@@ -73,18 +77,34 @@ export async function getFirebaseAuth(): Promise<Auth | null> {
   return cachedAuthPromise;
 }
 
-export async function signInWithGoogle() {
+export async function signInWithGoogle(): Promise<void> {
   const auth = await getFirebaseAuth();
   if (!auth) {
     throw new Error(
       'Google Sign-In is not configured for this environment. Please use email/password sign-in or configure Firebase env variables.'
     );
   }
-  return signInWithPopup(auth, googleAuthProvider);
+  await signInWithRedirect(auth, googleAuthProvider);
+}
+
+/**
+ * Processes the Google sign-in redirect result at most once per page load
+ * so React StrictMode remounts or re-renders cannot trigger duplicate auth calls.
+ */
+export function resolveGoogleRedirectResult(): Promise<UserCredential | null> {
+  if (!cachedRedirectPromise) {
+    cachedRedirectPromise = (async () => {
+      const auth = await getFirebaseAuth();
+      if (!auth) return null;
+      return getRedirectResult(auth);
+    })();
+  }
+  return cachedRedirectPromise;
 }
 
 export async function firebaseSignOut() {
   const auth = await getFirebaseAuth();
   if (!auth) return;
+  cachedRedirectPromise = null;
   return signOut(auth);
 }

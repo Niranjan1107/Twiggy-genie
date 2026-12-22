@@ -31,15 +31,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       setMemorySessionToken(null);
       await signInWithGoogle();
-      const data = await apiFetch<{ user: AuthUser; profile: UserProfile }>('/api/auth/me', {
-        requireAuth: true,
-      });
-      onAuthenticated(data.user, data.profile);
-      onClose();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Google sign-in was cancelled or failed.';
       setError(msg.replace('Firebase: ', ''));
-    } finally {
       setGoogleLoading(false);
     }
   };
