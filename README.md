@@ -182,12 +182,25 @@ No real user passwords or static admin tokens are stored in this repository.
 - **Safety Boundary**: The LLM never enforces diet/allergen checks, prices, ETAs, prompt-injection stripping, or confirmation IDs on its own—all safety decisions execute deterministically in TypeScript/PostgreSQL (`src/server/guardrails.ts` and `src/server/commerce.ts`).
 - **Development Assistance**: Built with assistance from Google AI Studio Build for scaffolding, UI design, testing, debugging, and security auditing.
 
-## 13. Deployment Instructions
+## 13. Deployment Instructions (Render + Neon PostgreSQL)
 
-1. Provision PostgreSQL and configure server-side environment variables from `.env.example` (never expose `GEMINI_API_KEY` or DB credentials in client bundles).
-2. Run `npm install && npm run db:migrate && npm run db:seed && npm run build`.
-3. Start the production server with `NODE_ENV=production npm start` (serves compiled `dist/`, REST APIs, SSE streams, and `/mcp` on port `3000`).
-4. Verify `GET /api/health` returns `status: "ok"` and `restaurantsCount: 120`, and test `POST /api/eval/token` + `POST /mcp` (`tools/list`).
+1. Provision a Neon PostgreSQL database and note its hostname (e.g., `ep-xxx.region.aws.neon.tech`), database name, role, and password.
+2. In Render, create a **Web Service** connected to your repository:
+   - **Build Command**: `npm install && npm run build`
+   - **Start Command**: `npm start` *(uses `tsx` from production `dependencies` and binds `0.0.0.0:${PORT}`)*
+3. Configure environment variables in Render (never commit real values):
+   - `NODE_ENV=production`
+   - `GEMINI_API_KEY`
+   - `APP_URL` (your `https://<service>.onrender.com` URL)
+   - `ALLOWED_ORIGINS` (your `https://<service>.onrender.com` URL)
+   - `SQL_HOST` (Neon hostname only, no `https://` or path), `SQL_PORT=5432`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`, `SQL_SSL=true`
+   - Optional Google Sign-In: `FIREBASE_PROJECT_ID` and `VITE_FIREBASE_*` (see `.env.example`; add your Render domain to Firebase Auth Authorized Domains and HTTP referrer restrictions on the web key)
+4. On a **new empty Neon database**, run once from Render Shell or locally against Neon:
+   ```bash
+   npm run db:migrate && npm run db:seed
+   ```
+   *(Never run `db:migrate` destructively on an already-populated database; `npm run db:seed` is idempotent.)*
+5. Verify `GET /api/health` returns `status: "ok"` and `restaurantsCount: 120`, and test `POST /api/eval/token` + `POST /mcp` (`tools/list`).
 
 ## 14. Known Limitations
 

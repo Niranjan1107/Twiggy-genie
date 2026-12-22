@@ -74,6 +74,7 @@ app.use(
         allowedOriginsEnv.length === 0 ||
         allowedOriginsEnv.includes(origin) ||
         origin.includes('.run.app') ||
+        origin.includes('.onrender.com') ||
         origin.includes('localhost') ||
         origin.includes('127.0.0.1')
       ) {

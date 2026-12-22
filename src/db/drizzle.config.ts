@@ -1,14 +1,11 @@
 import { defineConfig } from 'drizzle-kit';
 import * as dotenv from 'dotenv';
+import { resolveDbConnectionConfig } from './config.ts';
 
 dotenv.config();
 
-const sqlHost = process.env['SQL_HOST'];
-const sqlDbName = process.env['SQL_DB_NAME'];
-const user = process.env['SQL_ADMIN_USER'] ?? process.env['SQL_USER'];
-const password = process.env['SQL_ADMIN_PASSWORD'] ?? process.env['SQL_PASSWORD'];
-
-const hasDbCredentials = Boolean(sqlHost && sqlDbName && user && password);
+const conn = resolveDbConnectionConfig({ preferAdmin: true });
+const hasDbCredentials = Boolean(conn.host && conn.database && conn.user && conn.password);
 
 export default defineConfig({
   schema: './src/db/schema.ts',
@@ -18,11 +15,12 @@ export default defineConfig({
   ...(hasDbCredentials
     ? {
         dbCredentials: {
-          host: sqlHost!,
-          user: user!,
-          password: password!,
-          database: sqlDbName!,
-          ssl: false,
+          host: conn.host!,
+          port: conn.port,
+          user: conn.user!,
+          password: conn.password!,
+          database: conn.database!,
+          ssl: conn.ssl === false ? false : 'require',
         },
       }
     : {}),

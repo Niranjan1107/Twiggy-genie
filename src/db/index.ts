@@ -1,5 +1,6 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
+import { resolveDbConnectionConfig } from './config.ts';
 import * as schema from './schema.ts';
 
 declare global {
@@ -8,13 +9,18 @@ declare global {
 
 export const createPool = () => {
   if (!global._postgresPool) {
+    const conn = resolveDbConnectionConfig();
     global._postgresPool = new Pool({
-      host: process.env['SQL_HOST'],
-      user: process.env['SQL_USER'],
-      password: process.env['SQL_PASSWORD'],
-      database: process.env['SQL_DB_NAME'],
+      host: conn.host,
+      port: conn.port,
+      user: conn.user,
+      password: conn.password,
+      database: conn.database,
+      ssl: conn.ssl,
       max: 10,
+      idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 15000,
+      keepAlive: true,
     });
 
     global._postgresPool.on('error', (err) => {
