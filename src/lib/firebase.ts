@@ -3,7 +3,7 @@ import {
   getAuth,
   getRedirectResult,
   GoogleAuthProvider,
-  signInWithRedirect,
+  signInWithPopup,
   signOut,
   type Auth,
   type UserCredential,
@@ -19,6 +19,7 @@ interface PublicFirebaseConfig {
   measurementId?: string;
 }
 
+let cachedSyncAuth: Auth | null = null;
 let cachedAuthPromise: Promise<Auth | null> | null = null;
 let cachedRedirectPromise: Promise<UserCredential | null> | null = null;
 
@@ -45,6 +46,20 @@ function readViteFirebaseConfig(): PublicFirebaseConfig | null {
   };
 }
 
+function initAuthSync(config: PublicFirebaseConfig): Auth {
+  const app = getApps().length ? getApp() : initializeApp(config);
+  const auth = getAuth(app);
+  cachedSyncAuth = auth;
+  return auth;
+}
+
+// Eagerly initialize Auth synchronously when Vite build-time env vars are present
+// so signInWithPopup() runs inside the user click gesture without an async await first.
+const initialViteConfig = typeof window !== 'undefined' ? readViteFirebaseConfig() : null;
+if (initialViteConfig) {
+  initAuthSync(initialViteConfig);
+}
+
 async function resolvePublicFirebaseConfig(): Promise<PublicFirebaseConfig | null> {
   const fromVite = readViteFirebaseConfig();
   if (fromVite) return fromVite;
@@ -66,12 +81,12 @@ async function resolvePublicFirebaseConfig(): Promise<PublicFirebaseConfig | nul
 }
 
 export async function getFirebaseAuth(): Promise<Auth | null> {
+  if (cachedSyncAuth) return cachedSyncAuth;
   if (!cachedAuthPromise) {
     cachedAuthPromise = (async () => {
       const config = await resolvePublicFirebaseConfig();
       if (!config) return null;
-      const app = getApps().length ? getApp() : initializeApp(config);
-      return getAuth(app);
+      return initAuthSync(config);
     })();
   }
   return cachedAuthPromise;
@@ -104,21 +119,20 @@ export function consumeGoogleRedirectPending(): boolean {
   return consumedRedirectPending;
 }
 
-export async function signInWithGoogle(): Promise<void> {
-  const auth = await getFirebaseAuth();
-  if (!auth) {
-    throw new Error(
-      'Google Sign-In is not configured for this environment. Please use email/password sign-in or configure Firebase env variables.'
-    );
+export function signInWithGoogle(): Promise<UserCredential> {
+  // Call signInWithPopup synchronously when Auth is already initialized
+  // to preserve the browser's user-activation gesture and avoid auth/popup-blocked.
+  if (cachedSyncAuth) {
+    return signInWithPopup(cachedSyncAuth, googleAuthProvider);
   }
-  consumedRedirectPending = null;
-  setRedirectPending(true);
-  try {
-    await signInWithRedirect(auth, googleAuthProvider);
-  } catch (err) {
-    setRedirectPending(false);
-    throw err;
-  }
+  return getFirebaseAuth().then((auth) => {
+    if (!auth) {
+      throw new Error(
+        'Google Sign-In is not configured for this environment. Please use email/password sign-in or configure Firebase env variables.'
+      );
+    }
+    return signInWithPopup(auth, googleAuthProvider);
+  });
 }
 
 /**

@@ -30,10 +30,28 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setGoogleLoading(true);
     try {
       setMemorySessionToken(null);
-      await signInWithGoogle();
+      const credential = await signInWithGoogle();
+      const idToken = await credential.user.getIdToken();
+      const res = await apiFetch<{
+        user: AuthUser;
+        profile: UserProfile;
+      }>('/api/auth/me', {
+        requireAuth: true,
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      onAuthenticated(res.user, res.profile);
+      onClose();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google sign-in was cancelled or failed.';
-      setError(msg.replace('Firebase: ', ''));
+      const code = (err as { code?: string })?.code;
+      if (code === 'auth/popup-blocked') {
+        setError('Popup was blocked by your browser. Please allow popups for this site and try again.');
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setError('Google sign-in popup was closed before completing.');
+      } else {
+        const msg = err instanceof Error ? err.message : 'Google sign-in was cancelled or failed.';
+        setError(msg.replace('Firebase: ', ''));
+      }
+    } finally {
       setGoogleLoading(false);
     }
   };
