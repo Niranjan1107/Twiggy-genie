@@ -179,6 +179,98 @@
   scrollbar-width: none;
 }
 
+@keyframes balloonRise {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  45% {
+    transform: translate3d(var(--sway-x, 16px), calc(var(--pop-y, -70vh) * 0.55), 0);
+  }
+  80% {
+    transform: translate3d(calc(var(--sway-x, 16px) * -0.5), var(--pop-y, -70vh), 0);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(calc(var(--sway-x, 16px) * -0.5), var(--pop-y, -70vh), 0);
+    opacity: 0;
+  }
+}
+
+@keyframes balloonPopBody {
+  0%, 72% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  78% {
+    transform: scale(1.24);
+    opacity: 1;
+  }
+  83%, 100% {
+    transform: scale(0.05);
+    opacity: 0;
+  }
+}
+
+@keyframes popSpark {
+  0% {
+    transform: rotate(var(--angle)) translateY(0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(var(--angle)) translateY(-34px) scale(0.2);
+    opacity: 0;
+  }
+}
+
+@keyframes ribbonFall {
+  0% {
+    transform: translate3d(0, -10px, 0) rotateZ(0deg) rotateY(0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--drift-x, 40px), 108vh, 0) rotateZ(var(--spin, 540deg)) rotateY(360deg);
+    opacity: 0;
+  }
+}
+
+.celebration-balloon-track {
+  animation: balloonRise var(--duration, 2200ms) cubic-bezier(0.22, 0.61, 0.36, 1) var(--delay, 0ms) both;
+}
+
+.celebration-balloon-body {
+  animation: balloonPopBody var(--duration, 2200ms) ease-out var(--delay, 0ms) both;
+}
+
+.celebration-pop-burst {
+  width: 0;
+  height: 0;
+}
+
+.celebration-pop-spark {
+  position: absolute;
+  left: -3px;
+  top: -7px;
+  width: 6px;
+  height: 12px;
+  border-radius: 9999px;
+  opacity: 0;
+  animation: popSpark 460ms cubic-bezier(0.16, 1, 0.3, 1) var(--pop-delay, 1600ms) both;
+}
+
+.celebration-ribbon {
+  animation: ribbonFall var(--duration, 2800ms) cubic-bezier(0.25, 0.46, 0.45, 0.94) var(--delay, 0ms) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

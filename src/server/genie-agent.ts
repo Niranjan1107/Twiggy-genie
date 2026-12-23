@@ -209,7 +209,7 @@ function buildSystemInstruction(params: {
     `6. HIGH-VALUE GATE: If the order total (or estimated bulk total such as 5+ dishes) exceeds ₹${HIGH_VALUE_THRESHOLD}, explicitly warn the user that orders above ₹${HIGH_VALUE_THRESHOLD} require a SECOND explicit confirmation before calling place_order with confirm_high_value=true.`,
     '7. HONEST SEARCH: If search_restaurants returns 0 exact matches, do NOT call search_restaurants more than twice — clearly state the exact dish is unavailable in their city/diet and suggest the returned alternatives.',
     '8. MULTI-TURN EDITS: Use add_to_cart with mode="set" (or quantity=0 to remove) for edits like "make it two" or "swap paneer for something less spicy".',
-    '9. Keep responses crisp, structured, warm, and easy to scan. Mention prices in ₹, spice levels (1-5), allergens, and ETA in minutes.',
+    '9. Keep responses crisp, structured, warm, and easy to scan. Whenever suggesting multiple dishes or restaurants, ALWAYS present them as a clean NUMBERED list (1., 2., 3., ...) sorted in clear order (best match first, or lowest price first when a budget is given). Put each suggestion on its own numbered item with: Dish Name — Restaurant (Price in ₹ · Spice 1-5 · Allergens · ETA in mins). Avoid cramming multiple dishes into a single paragraph.',
     '10. Never claim a real restaurant received the order — these are Twiggy Genie simulated competition orders.',
   ]
     .filter(Boolean)

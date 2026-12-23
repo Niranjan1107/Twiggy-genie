@@ -31,6 +31,7 @@ import type {
   UserProfile,
 } from '../types.ts';
 import { EmptyCartArt, VegMark } from './CuisineArt.tsx';
+import { OrderCelebration } from './OrderCelebration.tsx';
 
 interface GenieViewProps {
   profile: UserProfile | null;
@@ -76,6 +77,158 @@ function getActivityLabel(traces: ToolTraceEntry[]): string {
   }
 }
 
+function renderInlineFormatted(text: string): React.ReactNode[] {
+  const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return tokens.map((tok, i) => {
+    if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
+      return (
+        <strong key={i} className="font-bold text-[#17233B]">
+          {tok.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (tok.startsWith('`') && tok.endsWith('`') && tok.length > 2) {
+      return (
+        <code
+          key={i}
+          className="rounded bg-[#F5EFE6] px-1.5 py-0.5 font-mono text-[12px] text-[#17233B]"
+        >
+          {tok.slice(1, -1)}
+        </code>
+      );
+    }
+    return <React.Fragment key={i}>{tok}</React.Fragment>;
+  });
+}
+
+function renderAssistantContent(content: string): React.ReactNode {
+  const lines = content.split(/\r?\n/);
+  const blocks: React.ReactNode[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const rawLine = lines[i];
+    const trimmed = rawLine.trim();
+
+    if (!trimmed) {
+      i++;
+      continue;
+    }
+
+    // Section heading (e.g. ### Top Picks)
+    const headingMatch = trimmed.match(/^#{1,3}\s+(.+)$/);
+    if (headingMatch) {
+      blocks.push(
+        <p key={`h-${i}`} className="pt-1 text-sm font-extrabold text-[#17233B]">
+          {renderInlineFormatted(headingMatch[1])}
+        </p>
+      );
+      i++;
+      continue;
+    }
+
+    // Numbered list group (e.g. 1. Dish — Restaurant ...)
+    if (/^\d+[.)]\s+/.test(trimmed)) {
+      const items: Array<{ num: string; main: string; details: string[] }> = [];
+      while (i < lines.length) {
+        const cur = lines[i].trim();
+        const numMatch = cur.match(/^(\d+)[.)]\s+(.+)$/);
+        if (numMatch) {
+          items.push({ num: numMatch[1], main: numMatch[2], details: [] });
+          i++;
+          continue;
+        }
+        // Attach indented bullet/detail lines to the preceding numbered item
+        if (
+          items.length > 0 &&
+          cur &&
+          (/^[-*•]\s+/.test(cur) || /^\s{2,}/.test(lines[i]))
+        ) {
+          items[items.length - 1].details.push(cur.replace(/^[-*•]\s+/, ''));
+          i++;
+          continue;
+        }
+        if (!cur && i + 1 < lines.length && /^\d+[.)]\s+/.test(lines[i + 1].trim())) {
+          i++;
+          continue;
+        }
+        break;
+      }
+
+      blocks.push(
+        <ol key={`ol-${i}`} className="space-y-2">
+          {items.map((item, idx) => (
+            <li
+              key={`${item.num}-${idx}`}
+              className="flex items-start gap-2.5 rounded-xl border border-[#EAE5DE] bg-[#FFF9F2]/75 px-3 py-2.5"
+            >
+              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[#FFE7D5] text-[11px] font-extrabold text-[#D95514] tabular-nums">
+                {item.num}
+              </span>
+              <div className="min-w-0 flex-1 space-y-1 text-[13px] leading-snug text-[#17233B]">
+                <p>{renderInlineFormatted(item.main)}</p>
+                {item.details.length > 0 && (
+                  <ul className="space-y-0.5 text-xs text-[#687386]">
+                    {item.details.map((d, di) => (
+                      <li key={di} className="leading-snug">
+                        {renderInlineFormatted(d)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </li>
+          ))}
+        </ol>
+      );
+      continue;
+    }
+
+    // Bullet list group (-, *, •)
+    if (/^[-*•]\s+/.test(trimmed)) {
+      const bullets: string[] = [];
+      while (i < lines.length && /^[-*•]\s+/.test(lines[i].trim())) {
+        bullets.push(lines[i].trim().replace(/^[-*•]\s+/, ''));
+        i++;
+      }
+      blocks.push(
+        <ul key={`ul-${i}`} className="space-y-1.5 pl-1">
+          {bullets.map((b, bi) => (
+            <li key={bi} className="flex items-start gap-2 text-[13.5px] leading-relaxed">
+              <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#F26722]" />
+              <span className="min-w-0 flex-1">{renderInlineFormatted(b)}</span>
+            </li>
+          ))}
+        </ul>
+      );
+      continue;
+    }
+
+    // Regular paragraph line(s)
+    const paraLines: string[] = [];
+    while (i < lines.length) {
+      const cur = lines[i].trim();
+      if (
+        !cur ||
+        /^#{1,3}\s+/.test(cur) ||
+        /^\d+[.)]\s+/.test(cur) ||
+        /^[-*•]\s+/.test(cur)
+      ) {
+        break;
+      }
+      paraLines.push(cur);
+      i++;
+    }
+    blocks.push(
+      <p key={`p-${i}`} className="whitespace-pre-line leading-relaxed">
+        {renderInlineFormatted(paraLines.join('\n'))}
+      </p>
+    );
+  }
+
+  return <div className="space-y-2.5 break-words">{blocks}</div>;
+}
+
 export const GenieView: React.FC<GenieViewProps> = ({
   profile,
   cart,
@@ -101,6 +254,7 @@ export const GenieView: React.FC<GenieViewProps> = ({
   const [placingOrder, setPlacingOrder] = useState(false);
   const [previewBusy, setPreviewBusy] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
+  const [celebrationKey, setCelebrationKey] = useState(0);
 
   // Voice Ordering (Web Speech API STT + TTS)
   const [listening, setListening] = useState(false);
@@ -267,6 +421,9 @@ export const GenieView: React.FC<GenieViewProps> = ({
             if (idx >= 0) tracesAcc[idx] = payload;
             else tracesAcc.push(payload);
             setLiveTraces([...tracesAcc]);
+            if (payload.name === 'place_order' && payload.status === 'ok') {
+              setCelebrationKey((k) => k + 1);
+            }
           } else if (currentEvent === 'cart_update') {
             onCartUpdated(payload as CartView);
           } else if (currentEvent === 'preview_update') {
@@ -429,6 +586,7 @@ export const GenieView: React.FC<GenieViewProps> = ({
         }),
       });
       onOrderPlaced(res.order);
+      setCelebrationKey((k) => k + 1);
       setPendingPreview(null);
       setPreviewModalOpen(false);
       setHighValueAck(false);
@@ -779,13 +937,15 @@ export const GenieView: React.FC<GenieViewProps> = ({
               <div className={`max-w-[90%] ${msg.role === 'user' ? '' : 'w-full'}`}>
                 {msg.role === 'assistant' && renderTraces(msg.toolTraces)}
                 <div
-                  className={`rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${
+                  className={`rounded-2xl px-4 py-3 text-sm leading-relaxed shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${
                     msg.role === 'user'
-                      ? 'bg-[#17233B] text-white'
+                      ? 'whitespace-pre-wrap bg-[#17233B] text-white'
                       : 'border border-[#EAE5DE] bg-white text-[#17233B]'
                   }`}
                 >
-                  {msg.content}
+                  {msg.role === 'assistant'
+                    ? renderAssistantContent(msg.content)
+                    : msg.content}
                 </div>
               </div>
             </div>
@@ -801,7 +961,9 @@ export const GenieView: React.FC<GenieViewProps> = ({
                 </div>
                 {renderTraces(liveTraces)}
                 <div className="rounded-2xl border border-[#EAE5DE] bg-white px-4 py-3 text-sm leading-relaxed text-[#17233B] shadow-sm">
-                  {liveText || (
+                  {liveText ? (
+                    renderAssistantContent(liveText)
+                  ) : (
                     <div className="flex items-center gap-1.5 py-1" aria-label="Genie is typing">
                       <span className="typing-dot h-2 w-2 rounded-full bg-[#F26722]" />
                       <span
@@ -1028,6 +1190,12 @@ export const GenieView: React.FC<GenieViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+      {celebrationKey > 0 && (
+        <OrderCelebration
+          key={celebrationKey}
+          onDone={() => setCelebrationKey(0)}
+        />
       )}
     </div>
   );
