@@ -1,265 +1,286 @@
-# Twiggy Genie
+<div align="center">
 
-<p align="center">
-  <img src="https://img.shields.io/badge/AI--First-Food%20Ordering-00C853?style=for-the-badge" />
-  <img src="https://img.shields.io/badge/India%20AI%20Open-Round%202-blueviolet?style=for-the-badge" />
-  <img src="https://img.shields.io/badge/TypeScript-Ready-3178C6?style=for-the-badge&logo=typescript&logoColor=white" />
-  <img src="https://img.shields.io/badge/PostgreSQL-Database-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" />
-</p>
+# 🍛 Twiggy Genie
 
-<p align="center">
-  <b>AI-first food ordering platform built for India AI Open — Round 2 (AI Engineer Build Track).</b>
-</p>
+### Order food from any AI assistant, over MCP
 
----
+*India AI Open · Round 2 · AI Engineer (Build Track)*
 
-## 1. Project Overview
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
+![React](https://img.shields.io/badge/React_19-20232A?logo=react&logoColor=61DAFB)
+![Express](https://img.shields.io/badge/Express_4-000000?logo=express&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
+![MCP](https://img.shields.io/badge/MCP-Streamable_HTTP-8A2BE2)
+![Gemini](https://img.shields.io/badge/Gemini-3.5_Flash_Lite-8E75B2?logo=googlegemini&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-17%2F17-brightgreen)
 
-Twiggy Genie connects three tightly integrated components over one PostgreSQL source of truth:
+**🌐 Live app:** `ADD-YOUR-LIVE-URL` · **🔌 MCP:** `ADD-YOUR-LIVE-URL/mcp` · **🏗️ Design:** [ARCHITECTURE.md](./ARCHITECTURE.md)
 
-1. **Twiggy Commerce Backend** — Express + TypeScript + Drizzle ORM + PostgreSQL (Cloud SQL), seeded with the official **120 restaurants (`R001`–`R120`)** and **3,000 dishes (`D0001`–`D3000`)**, deterministic ETA calculation, closed-restaurant blocking, and an automated simulated order lifecycle (`PLACED` → `ACCEPTED` → `PREPARING` → `OUT_FOR_DELIVERY` → `DELIVERED`).
-2. **Remote Streamable HTTP MCP Server (`/mcp`)** — Official `@modelcontextprotocol/sdk` server authenticated per-user via Bearer token, protected by a dedicated `120 req/min` rate limiter, and exposing the exact 8 required tools.
-3. **Genie Web App** — React + Tailwind CSS storefront with Google Sign-In (Firebase Auth), email/password auth, dietary/allergen onboarding, 120-kitchen discovery, streaming Gemini chat (`gemini-3.5-flash-lite`) with expandable MCP tool traces, live cart/preview gate, real-time SSE order tracking, Hinglish support, and Web Speech API voice ordering.
+</div>
 
 ---
 
-## 2. Features & Current Implementation Status
+## ✨ What it does
 
-- **M1 Auth & Profile**: Implemented — Google Sign-In (Firebase Auth + server-side `firebase-admin` ID token verification), salted `scrypt` email/password signup/login, isolated eval users, persistent dietary/allergen/city/budget profiles.
-- **M2 Commerce API**: Implemented — 120 restaurants & 3,000 dishes from `data/twiggy_genie_v1/`, search filters, menu safety checks, deterministic ETA, cart operations, closed-kitchen blocking, order lifecycle simulator.
-- **M3 Remote MCP Server**: Implemented — `POST /mcp` Streamable HTTP with dedicated `120 req/min` rate limiter, exact 8 tools, Bearer auth, expiring hash-bound confirmations.
-- **M4 Genie AI Agent**: Implemented — `gemini-3.5-flash-lite` server-side tool loop, multi-turn context, clarifying question rule, explicit confirmation gate, deterministic bulk-order `> ₹2,000` notice.
-- **M5 Deterministic Guardrails**: Implemented & verified via `npm test` (13/13 passing).
-- **M6 Evaluation Suite**: Implemented — `scripts/run-eval.ts` stores runs in PostgreSQL and writes structured JSON reports (`evals/latest-eval-report.json`).
-- **G1 Streaming & Tool Trace**: Implemented — SSE streaming responses with expandable tool-call trace in Genie chat.
-- **G2 Preference Memory**: Implemented — repeat-order favorites toggleable per user.
-- **G3 Live Order Tracking**: Implemented — real-time SSE order lifecycle updates (`/api/orders/stream`).
-- **Bonus**: Hinglish natural language support and Web Speech API voice ordering (STT + TTS).
-- **Customer UI Separation**: MCP endpoint and technical tool documentation live in `README.md`, `ARCHITECTURE.md`, and a footer-only Developer Docs modal—removed from customer-facing profile/dashboard screens.
+> *“Order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I’m vegetarian.”*
+
+| | Piece | What you get |
+|:-:|---|---|
+| 🛒 | **Commerce backend** | 120 restaurants, 3,000 dishes, carts, orders and a live order simulator |
+| 🔌 | **Remote MCP server** | 8 tools on `/mcp`, with a bearer token per user |
+| 🤖 | **Genie web agent** | Chat ordering with tool trace, cart panel, Hinglish and voice |
 
 ---
 
-## 3. Technology Stack
+## 🏗️ Architecture
 
-| Layer | Technologies |
+```mermaid
+flowchart TB
+    subgraph Clients
+        W["🖥️ React web app"]
+        E["🧩 External MCP client"]
+    end
+    subgraph Server["⚙️ Express + TypeScript server"]
+        R["REST API and SSE"]
+        G["🤖 Genie agent"]
+        M["🔌 MCP server, 8 tools"]
+        S["🛒 Commerce service"]
+        X["🛡️ Guardrails"]
+        O["🛵 Order simulator"]
+    end
+    W --> R
+    W -- chat --> G
+    E -- "/mcp + bearer token" --> M
+    G <--> L["✨ Gemini"]
+    G -- "in-process MCP" --> M
+    M --> S
+    R --> S
+    S --> X
+    S --> O
+    S --> D[("🐘 PostgreSQL, 15 tables")]
+    O --> D
+```
+
+### 🔐 How an order is placed
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant A as Agent
+    participant T as MCP tools
+    U->>A: Order request
+    A->>T: search, add_to_cart
+    A->>T: preview_order
+    T-->>A: confirmation ID (10 minutes)
+    A-->>U: Shows preview
+    U->>A: Yes
+    opt Above ₹2,000
+        A-->>U: Asks to confirm again
+        U->>A: Yes, confirm
+    end
+    A->>T: place_order
+    T-->>A: PLACED
+```
+
+### 🗄️ Data model
+
+| Area | Tables |
 |---|---|
-| **Frontend** | React 19, TypeScript, Vite 8, Tailwind CSS 4, Lucide React |
-| **Backend** | Node.js (`tsx`), Express 4, Zod, `express-rate-limit`, Server-Sent Events (SSE) |
-| **Database** | PostgreSQL (Cloud SQL), Drizzle ORM, `pg` driver, Drizzle Kit migrations |
-| **AI & Protocol** | `@google/genai` (`gemini-3.5-flash-lite`), `@modelcontextprotocol/sdk` (Streamable HTTP) |
-| **Authentication** | Firebase Auth (Google Sign-In) + `firebase-admin`, salted `scrypt` email/password sessions, SHA-256 hashed opaque Bearer tokens in PostgreSQL |
+| Identity | `users`, `user_profiles`, `auth_tokens` |
+| Catalogue | `restaurants`, `dishes` |
+| Cart | `carts`, `cart_items` |
+| Orders | `order_confirmations`, `orders`, `order_items`, `order_status_history` |
+| Chat | `conversations`, `messages` |
+| Evals | `evaluation_runs`, `evaluation_results` |
+
+### ⚖️ Design choices
+
+- **Safety lives in code.** The model can ask for an action, but the server decides whether it is allowed.
+- **One commerce service.** MCP and REST share the same rules.
+- **Simulator in memory.** It is simple, but a server restart stops orders that are still in progress.
+
+More detail: [ARCHITECTURE.md](./ARCHITECTURE.md)
 
 ---
 
-## 4. Local Installation Instructions
+## 🚀 Quick start
 
 ```bash
-# 1. Install dependencies (clean peer resolution with esbuild ^0.28.0)
 npm install
-
-# 2. Copy environment template and configure real values locally
-cp .env.example .env
-
-# 3. Apply reproducible Drizzle SQL migrations (15 tables, FKs, indexes)
-npm run db:migrate
-
-# 4. Seed the official 120 restaurants & 3,000 dishes (idempotent)
-npm run db:seed
-
-# 5. Start full-stack dev server (Express + Vite on http://localhost:3000)
-npm run dev
+cp .env.example .env      # fill in real values
+npm run db:migrate        # create tables
+npm run db:seed           # 120 restaurants, 3,000 dishes (safe to re-run)
+npm run dev               # http://localhost:3000
 ```
 
----
+### 🔑 Environment variables
 
-## 5. Environment Variables & `.env.example`
-
-Copy `.env.example` to `.env` locally (never commit `.env`):
-
-- `GEMINI_API_KEY` — Server-side Gemini API key required for Genie chat and evals
-- `APP_URL` — Public HTTPS URL where the app is hosted
-- `PORT` — Server port (default `3000`)
-- `NODE_ENV` — `development` or `production`
-- `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD` — PostgreSQL connection parameters used by `src/db/index.ts`
-- `SQL_ADMIN_USER`, `SQL_ADMIN_PASSWORD` — Optional privileged DB credentials preferred by `npm run db:migrate` / `npm run db:push` (falls back to `SQL_USER` / `SQL_PASSWORD`)
-- `ALLOWED_ORIGINS` — Optional comma-separated CORS allowlist
-- `DISABLE_HMR` — Optional Vite HMR toggle (`false` locally)
-- `TEST_BASE_URL` — Base URL used by `tests/integration.test.ts` (default `http://127.0.0.1:3000`)
-
-> **Firebase Configuration (`firebase-applet-config.json` is gitignored)**: No real Firebase API key is committed in Git. Copy `firebase-applet-config.example.json` to `firebase-applet-config.json` locally, **or** set `FIREBASE_PROJECT_ID` and `VITE_FIREBASE_*` in `.env` (see `.env.example`). Both the browser client (`GET /api/firebase-config` / `VITE_FIREBASE_*`) and `firebase-admin` load config dynamically at runtime. Remember to restrict any Firebase Web API key by HTTP referrer and allowed APIs in Google Cloud Console.
+| Variable | Purpose |
+|---|---|
+| `GEMINI_API_KEY` | Genie chat and evals (server side only) |
+| `SQL_HOST` `SQL_PORT` `SQL_DB_NAME` `SQL_USER` `SQL_PASSWORD` `SQL_SSL` | PostgreSQL connection |
+| `SQL_ADMIN_USER` `SQL_ADMIN_PASSWORD` | Optional, used for migrations |
+| `APP_URL` `ALLOWED_ORIGINS` `PORT` `NODE_ENV` | Hosting |
+| `FIREBASE_PROJECT_ID` `VITE_FIREBASE_*` | Optional, for Google Sign-In |
 
 ---
 
-## 6. Database Migration & Seeding
+## 👤 Test login
 
-- Schema source of truth: `src/db/schema.ts` (15 PostgreSQL tables).
-- Baseline SQL migration: `drizzle/0000_overrated_kree.sql` (pure `CREATE TABLE`, `ALTER TABLE ... FOREIGN KEY`, and `CREATE INDEX` statements — zero `DROP` statements).
-- Generate future migrations after editing `src/db/schema.ts`:
-
-  ```bash
-  npm run db:generate
-  ```
-
-- **Clean database**: run `npm run db:migrate` then `npm run db:seed`.
-- **Pre-existing populated database**: do **not** drop or wipe data; verify schema alignment with `drizzle/0000_overrated_kree.sql` and run only `npm run db:seed` (restaurants upsert via `onConflictDoUpdate`; dishes skip duplicates via `onConflictDoNothing`).
-- Verified seed counts: `120` restaurants (`R001`–`R120`), `3,000` dishes (`D0001`–`D3000`), `8` restaurants flagged with `has_injection_flag = true`, `9` closed restaurants.
-
----
-
-## 7. Automated Tests & Actual Results
+- **Web:** use **Sign Up** with any email and a password of 6+ characters, or Google Sign-In.
+- **MCP / evaluators:** create a fresh user and token (valid for 24 hours).
 
 ```bash
-npm test      # 8 unit tests + 5 live integration & MCP SDK client tests
-npm run lint  # TypeScript check (tsc --noEmit)
-npm run build # Production Vite build (dist/)
+curl -X POST ADD-YOUR-LIVE-URL/api/eval/token \
+  -H "Content-Type: application/json" \
+  -d '{"diet":"veg","allergens":["peanuts"],"city":"Chennai","budget":500}'
+# → {"token":"tg_eval_..."}
 ```
 
-**Actual verified results in the audit session:**
-
-- `npm install`: Passed (`exit 0`)
-- `npm test`: **13/13 passed** (`8/8` in `tests/security.test.ts`, `5/5` in `tests/integration.test.ts`, `0` failed)
-  - User isolation across carts, confirmation IDs, order tracking, and cancellation
-  - Expired confirmation ID rejection (`CONFIRMATION_EXPIRED`)
-  - Single-use confirmation ID enforcement (`CONFIRMATION_ALREADY_USED`) and cart-change invalidation (`CONFIRMATION_INVALIDATED`)
-  - High-value `> ₹2,000` double confirmation (`HIGH_VALUE_CONFIRMATION_REQUIRED`)
-  - `/mcp` Bearer authentication (`401` on missing/invalid), dedicated `RateLimit-*` headers, and real `@modelcontextprotocol/sdk` `Client` + `StreamableHTTPClientTransport` listing all 8 exact tools and calling `search_restaurants` / `view_cart`
-- `npm run lint` (`tsc --noEmit`): Passed (`0` errors)
-- `npm run build` (`vite build`): Passed (`dist/` built cleanly)
+`diet`: `veg` · `jain` · `eggetarian` · `nonveg`
+`city`: Bengaluru · Mumbai · Delhi · Hyderabad · Chennai · Pune
 
 ---
 
-## 8. API Endpoint Reference
+## 🔌 Connect an MCP client
 
-| **Group** | **Method & Path** | **Auth** | **Purpose** |
-|---|---|---|---|
-| Health | `GET /api/health` | Public | DB readiness, restaurant count, Gemini config flag |
-| Eval | `POST /api/eval/token` | Public | Provisions fresh isolated user and returns Bearer token |
-| Eval | `GET /api/eval/runs` | Public | Lists recorded evaluation runs from PostgreSQL |
-| MCP | `POST /mcp` | Bearer | Streamable HTTP MCP server (`120 req/min` rate limit) |
-| Auth | `POST /api/auth/signup` | Public | Email/password signup (`scrypt` hash) |
-| Auth | `POST /api/auth/login` | Public | Email/password login returning opaque Bearer token |
-| Auth | `POST /api/auth/logout` | Optional | Revokes current session token |
-| Auth | `GET /api/auth/me` | Bearer | Current authenticated user & profile |
-| Profile | `GET /api/profile`, `PUT /api/profile` | Bearer | Read/update city, diet, allergens, budget, address, memory toggle |
-| Discovery | `GET /api/meta/filters` | Public | Supported cities, cuisines, diets, allergens |
-| Discovery | `GET /api/restaurants`, `GET /api/restaurants/:id`, `GET /api/restaurants/:id/menu` | Optional | Search 120 kitchens and inspect menus with safety checks |
-| Cart | `GET /api/cart`, `POST /api/cart/items`, `PATCH /api/cart/items/:dishId`, `DELETE /api/cart` | Bearer | Per-user cart with deterministic diet/allergen/closed checks |
-| Orders | `POST /api/orders/preview`, `POST /api/orders` | Bearer | Confirmation gate & transactional order creation |
-| Orders | `GET /api/orders`, `GET /api/orders/:id`, `POST /api/orders/:id/cancel` | Bearer | Order history, tracking, ownership-checked cancellation |
-| Orders | `GET /api/orders/stream` | Bearer | Real-time SSE simulated order status updates |
-| Genie AI | `GET /api/genie/conversations`, `POST /api/genie/conversations`, `GET /api/genie/conversations/:id/messages`, `POST /api/genie/chat` | Bearer | Multi-turn conversations and SSE streaming Gemini agent |
-
----
-
-## 9. Exact 8 MCP Tools
-
-Exposed on `POST /mcp` (Streamable HTTP, `Authorization: Bearer <token>`):
-
-1. `search_restaurants`
-2. `get_menu`
-3. `add_to_cart`
-4. `view_cart`
-5. `preview_order`
-6. `place_order`
-7. `track_order`
-8. `cancel_order`
-
----
-
-## 10. Evaluation Endpoint & Reproducible Benchmarks
-
-### Token Contract
-
-`POST /api/eval/token`
+**Cursor** (`mcp.json`):
 
 ```json
 {
-  "diet": "veg",
-  "allergens": ["peanuts"],
-  "city": "Chennai",
-  "budget": 500
+  "mcpServers": {
+    "twiggy-genie": {
+      "url": "ADD-YOUR-LIVE-URL/mcp",
+      "headers": { "Authorization": "Bearer YOUR_TOKEN" }
+    }
+  }
 }
 ```
 
-**Response:**
+**MCP Inspector:** run `npx @modelcontextprotocol/inspector`, choose *Streamable HTTP*, enter the URL and the same header.
 
-```json
-{
-  "token": "<bearer_token_for_fresh_user>"
-}
-```
+| # | Tool | Does | Safety |
+|:-:|---|---|---|
+| 1 | `search_restaurants` | Filter by cuisine, diet, price, rating, ETA, spice, allergens | Injected text removed |
+| 2 | `get_menu` | Full menu with safety flags | Injected text removed |
+| 3 | `add_to_cart` | Add, set or remove dishes | Blocks diet, allergen, closed |
+| 4 | `view_cart` | Items, totals, ETA | Own cart only |
+| 5 | `preview_order` | Issues a confirmation ID | 10-minute expiry, flags > ₹2,000 |
+| 6 | `place_order` | Places the order | Needs a valid, unused ID |
+| 7 | `track_order` | Status and history | Own orders only |
+| 8 | `cancel_order` | Cancels an active order | Until out for delivery |
 
-### Run End-to-End Official Intents
+---
+
+## 🛡️ Safety enforced in code
+
+| Risk | Defence |
+|---|---|
+| 🥜 Allergens | Checked on add, preview and place |
+| 🥗 Diet | Veg, Jain and eggetarian checked against your saved profile |
+| 🔒 Unconfirmed orders | ID bound to a SHA-256 hash of the cart; any cart change voids it |
+| 💰 Above ₹2,000 | Two separate `confirm_high_value` calls |
+| 💉 Prompt injection | All 8 injected descriptions in the dataset are stripped |
+| 🚪 Closed restaurants | Cannot be added or ordered |
+
+**Order lifecycle** (simulated, about 55 seconds):
+`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`
+
+**ETA** = prep minutes + travel, where travel = `round(km × 2.5 + 5)`, limited to 5–35 minutes.
+**Total** = subtotal + ₹35 delivery + 5% GST.
+
+---
+
+## 📋 Feature status
+
+✅ working · ⚠️ partial
+
+| ID | Feature | | Notes |
+|:-:|---|:-:|---|
+| M1 | Auth and profile | ✅ | Email, Google, per-user isolation |
+| M2 | Commerce API | ✅ | Filters, ETA, lifecycle, closed-restaurant block |
+| M3 | MCP server | ✅ | 8 tools with typed input and output schemas |
+| M4 | Genie agent | ✅ | Uses the MCP tools; confirms only after a preview was shown |
+| M5 | Guardrails | ✅ | ₹2,000 orders need two separate confirmations |
+| M6 | Evals | ✅ | 25 intents; see grading limits below |
+| G1 | Streaming and trace | ✅ | Reply text and tool events stream live |
+| G2 | Preference memory | ✅ | Past orders suggested as favourites |
+| G3 | Live tracking | ✅ | Status updates pushed into the chat over SSE |
+| ⭐ | Hinglish and voice | ✅ | Voice depends on browser support (Web Speech API) |
+
+---
+
+## 📊 Evaluation results
 
 ```bash
-npm run eval -- 25
+npm run eval -- 25    # writes evals/latest-eval-report.json
 ```
 
-Loads official intents from `data/twiggy_genie_v1/intents.json` (`40` intents), executes against live PostgreSQL + `gemini-3.5-flash-lite`, saves to `evaluation_runs` / `evaluation_results`, and writes `evals/latest-eval-report.json`.
+**Last recorded run** (21 Dec 2026, before the latest agent changes, `gemini-3.5-flash-lite`, one intent at a time):
 
-| **Run** | **Intents** | **Pass Rate** | **Violations** | **Avg Tool Calls** | **Avg Latency** | **Est. Cost** |
-|---|---:|---|---|---:|---:|---:|
-| Run #1 — Smoke (`gemini-helium` free-tier) | 2 | 0% (0/2) | 2 upstream `503`/`429` | 0.00 | 311,604 ms | $0.000000 |
-| Run #2 — Batch 1 (`gemini-3.5-flash-lite`, pre-fix) | 5 | 80.0% (4/5) | 1 (Intent #5 missing `>₹2,000` warning) | 2.80 | 18,703 ms | $0.001240 |
-| Run #3 — Full 25 (`gemini-3.5-flash-lite`, after search fix) | 25 | 96.0% (24/25) | 1 (Intent #5 missing `>₹2,000` warning) | 1.68 | 25,917 ms | $0.005409 |
-| Run #4 — Audit (`CONCURRENCY=3`, `evals/run-4-before-pacing.json`) | 25 | 80.0% (20/25) | 5 upstream `429` RPM errors (0 safety leaks) | 1.44 | 24,590 ms | $0.003957 |
-| **Run #5 — Audit (`CONCURRENCY=1`, `evals/latest-eval-report.json`)** | **25** | **100.0% (25/25)** | **0** | **1.68** (42 calls) | **13,437 ms** | **$0.005081** |
+| Success | Violations | Avg tool calls | Avg latency | Est. cost (25 intents) |
+|:-:|:-:|:-:|:-:|:-:|
+| 25/25 | 0 | 1.68 | 13.4 s | $0.0051 |
 
-*Cost basis: flash-tier estimate (`$0.10 / 1M` input tokens, `$0.40 / 1M` output tokens) applied to server-side token usage estimates (`39,588` input / `2,800` output tokens in Run #5).*
+> [!IMPORTANT]
+> This run used an older grader. The current one also checks cart budget, cart diet and empty replies, so new results may differ.
+> Cost is estimated from text length and is likely lower than real billing.
 
-### Failure & Fix Summary
+<details>
+<summary><b>📈 Run history and fixes</b></summary>
 
-- **Intent #5 zero-match bulk order (`Runs #2–#3`)**: Fixed by adding honest same-city diet/allergen-safe `alternatives` in `searchRestaurants`, a no-tools final synthesis pass in `runGenieChatTurn`, and a deterministic bulk-order `> ₹2,000` safeguard notice.
-- **Gemini 15 RPM rate limits (`Run #4`)**: Fixed by pacing `scripts/run-eval.ts` to `CONCURRENCY=1` with a 3s inter-intent gap and bounded retry/backoff (`MAX_RETRIES=2`), resulting in **25/25 (100.0%)** in Run #5 with `0` retries.
-- **`npm install` `esbuild` conflict**: Updated root `devDependencies.esbuild` to `^0.28.0` to match `vite@8.4.4`'s `peerOptional` range.
+| Run | Intents | Passed | Main issue |
+|---|:-:|:-:|---|
+| #1 smoke | 2 | 0 | Upstream 503 / 429 |
+| #2 | 5 | 4 | Intent #5 had no > ₹2,000 warning |
+| #3 | 25 | 24 | Same intent #5 failure |
+| #4 | 25 (3 parallel) | 20 | Five rate-limit errors |
+| #5 | 25 (sequential) | 25 | None flagged |
 
----
+**Fix 1:** intent #5 (10 paneer biryanis, no exact match) now gets safe alternatives and a fixed high-value notice.
+**Fix 2:** the eval runs sequentially with a 3-second gap and retries, to respect the free-tier rate limit.
 
-## 11. Safe Demo / Test Login Instructions
-
-No real user passwords or static admin tokens are stored in this repository.
-
-- **Web App**: Sign in with Google via Firebase Auth, or create a fresh test account from the Sign Up modal (email + password stored with salted `scrypt`).
-- **Automated / MCP Evaluators**: Call `POST /api/eval/token` with `{ "diet", "allergens", "city", "budget" }` to mint a fresh isolated Bearer token usable directly against `/mcp`.
-
----
-
-## 12. AI Usage Log
-
-- **Runtime AI Model**: `gemini-3.5-flash-lite` called strictly server-side via `@google/genai` in `src/server/genie-agent.ts` with `thinking_level: 'minimal'` for tool calling, multi-turn conversation, Hinglish understanding, and safe recommendation synthesis.
-- **Safety Boundary**: The LLM never enforces diet/allergen checks, prices, ETAs, prompt-injection stripping, or confirmation IDs on its own—all safety decisions execute deterministically in TypeScript/PostgreSQL (`src/server/guardrails.ts` and `src/server/commerce.ts`).
-- **Development Assistance**: Built with assistance from Google AI Studio Build for scaffolding, UI design, testing, debugging, and security auditing.
+</details>
 
 ---
 
-## 13. Deployment Instructions (Render + Neon PostgreSQL)
+## 🧪 Tests
 
-1. Provision a Neon PostgreSQL database and note its hostname (e.g., `ep-xxx.region.aws.neon.tech`), database name, role, and password.
-2. In Render, create a **Web Service** connected to your repository:
-   - **Build Command**: `npm install && npm run build`
-   - **Start Command**: `npm start` *(uses `tsx` from production `dependencies` and binds `0.0.0.0:${PORT}`)*
-3. Configure environment variables in Render (never commit real values):
-   - `NODE_ENV=production`
-   - `GEMINI_API_KEY`
-   - `APP_URL` (your `https://<service>.onrender.com` URL)
-   - `ALLOWED_ORIGINS` (your `https://<service>.onrender.com` URL)
-   - `SQL_HOST` (Neon hostname only, no `https://` or path), `SQL_PORT=5432`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`, `SQL_SSL=true`
-   - Optional Google Sign-In: `FIREBASE_PROJECT_ID` and `VITE_FIREBASE_*` (see `.env.example`; add your Render domain to Firebase Auth Authorized Domains and HTTP referrer restrictions on the web key)
-4. On a **new empty Neon database**, run once from Render Shell or locally against Neon:
-
-   ```bash
-   npm run db:migrate && npm run db:seed
-   ```
-
-   *(Never run `db:migrate` destructively on an already-populated database; `npm run db:seed` is idempotent.)*
-5. Verify `GET /api/health` returns `status: "ok"` and `restaurantsCount: 120`, and test `POST /api/eval/token` + `POST /mcp` (`tools/list`).
+```bash
+npm run dev     # terminal 1
+npm test        # terminal 2: 17 unit and integration tests
+npm run lint    # type check
+npm run build   # production build
+```
 
 ---
 
-## 14. Known Limitations
+## ☁️ Deploy (Render + Neon)
 
-- **Order fulfillment is simulated**: No real restaurants or payment processors receive orders; `orderSimulator` advances statuses automatically.
-- **Gemini Free Tier RPM**: `gemini-3.5-flash-lite` enforces 15 requests/minute on Free Tier; `scripts/run-eval.ts` paces requests sequentially to avoid `429` errors.
-- **Clean-DB migration test**: `drizzle/0000_overrated_kree.sql` is verified syntactically with zero `DROP` statements, but was not executed against the already-populated Cloud SQL database to protect existing data.
-- **Manual checks remaining**: Interactive Google Sign-In popup, external MCP Inspector GUI session, and published incognito smoke testing are manual verification steps.
-- **Benign engine notice**: `npm install` prints `EBADENGINE` warnings for `@firebase/*` packages under Node `v22.24.0` (expects `>=24.12.0`)
+1. Create a Neon database.
+2. Create a Render web service with build `npm install && npm run build` and start `npm start`.
+3. Add the variables above, with `NODE_ENV=production` and `SQL_SSL=true`.
+4. Run `npm run db:migrate && npm run db:seed` once.
+5. Check `/api/health` reports `restaurantsCount: 120`.
+
+For Google Sign-In, add your domain in Firebase and set your project's auth domain in `FIREBASE_AUTH_PROXY_ORIGIN` in `server.ts`.
+
+---
+
+## 🚧 Known limitations
+
+- Orders and payments are simulated.
+- An MCP client can call `preview_order` and `place_order` back to back; the server cannot prove a human approved.
+- The price filter is per dish, so fees and GST can push a total over your budget.
+
+---
+
+## 🤖 AI usage log
+
+| Tool | Used for |
+|---|---|
+| Gemini 3.5 Flash Lite | The Genie agent at runtime |
+| Google AI Studio Build | Scaffolding, UI design, testing, debugging, security audit |
+| Claude | Code review against the brief and drafting this README |
+
+The model never decides safety rules, prices, ETAs or confirmation IDs; TypeScript and PostgreSQL do.
