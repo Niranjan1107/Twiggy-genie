@@ -251,10 +251,16 @@ export const GenieView: React.FC<GenieViewProps> = ({
   const [pendingPreview, setPendingPreview] = useState<OrderPreview | null>(null);
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
   const [highValueAck, setHighValueAck] = useState(false);
+  const [hvStep1Confirmed, setHvStep1Confirmed] = useState(false);
   const [placingOrder, setPlacingOrder] = useState(false);
   const [previewBusy, setPreviewBusy] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [celebrationKey, setCelebrationKey] = useState(0);
+
+  useEffect(() => {
+    setHvStep1Confirmed(false);
+    setHighValueAck(false);
+  }, [pendingPreview?.confirmationId]);
 
   // Voice Ordering (Web Speech API STT + TTS)
   const [listening, setListening] = useState(false);
@@ -577,6 +583,23 @@ export const GenieView: React.FC<GenieViewProps> = ({
     }
     setPlacingOrder(true);
     try {
+      if (pendingPreview.requiresHighValueConfirm && !hvStep1Confirmed) {
+        await apiFetch<{ confirmationId: string; highValueConfirmed: boolean }>(
+          '/api/orders/confirm-high-value',
+          {
+            method: 'POST',
+            requireAuth: true,
+            body: JSON.stringify({
+              confirmationId: pendingPreview.confirmationId,
+            }),
+          }
+        );
+        setHvStep1Confirmed(true);
+        setHighValueAck(false);
+        onToast('info', 'Step 1 of 2 recorded. Re-confirm once more to place this high-value order.');
+        return;
+      }
+
       const res = await apiFetch<{ order: OrderRecord }>('/api/orders', {
         method: 'POST',
         requireAuth: true,
@@ -590,6 +613,7 @@ export const GenieView: React.FC<GenieViewProps> = ({
       setPendingPreview(null);
       setPreviewModalOpen(false);
       setHighValueAck(false);
+      setHvStep1Confirmed(false);
       setMobileCartOpen(false);
       const emptyCart = await apiFetch<CartView>('/api/cart', { requireAuth: true });
       onCartUpdated(emptyCart);
@@ -1155,7 +1179,9 @@ export const GenieView: React.FC<GenieViewProps> = ({
               <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
                 <p className="flex items-center gap-1.5 font-bold">
                   <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
-                  Additional confirmation required (over ₹2,000)
+                  {hvStep1Confirmed
+                    ? 'Final confirmation required (Step 2 of 2 · over ₹2,000)'
+                    : 'Additional confirmation required (Step 1 of 2 · over ₹2,000)'}
                 </p>
                 <label className="mt-2.5 flex cursor-pointer items-start gap-2.5">
                   <input
@@ -1165,8 +1191,17 @@ export const GenieView: React.FC<GenieViewProps> = ({
                     className="mt-0.5 accent-[#F26722]"
                   />
                   <span>
-                    I explicitly confirm placing this simulated order for{' '}
-                    <strong>₹{pendingPreview.totalAmount}</strong>.
+                    {hvStep1Confirmed ? (
+                      <>
+                        Final step: I re-confirm placing this simulated order for{' '}
+                        <strong>₹{pendingPreview.totalAmount}</strong>.
+                      </>
+                    ) : (
+                      <>
+                        I acknowledge this simulated order totals{' '}
+                        <strong>₹{pendingPreview.totalAmount}</strong> and want to proceed to final confirmation.
+                      </>
+                    )}
                   </span>
                 </label>
               </div>
@@ -1185,7 +1220,11 @@ export const GenieView: React.FC<GenieViewProps> = ({
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#F26722] px-5 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#D95514] disabled:opacity-50"
               >
                 {placingOrder && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Confirm & place simulated order
+                {pendingPreview.requiresHighValueConfirm
+                  ? hvStep1Confirmed
+                    ? 'Confirm & place simulated order (Step 2 of 2)'
+                    : 'Confirm high-value amount (Step 1 of 2)'
+                  : 'Confirm & place simulated order'}
               </button>
             </div>
           </div>

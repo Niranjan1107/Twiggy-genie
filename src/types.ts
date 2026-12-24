@@ -170,6 +170,7 @@ export interface ToolTraceEntry {
   status: 'ok' | 'blocked' | 'error';
   summary: string;
   durationMs: number;
+  viaMcp?: boolean;
   data?: unknown;
 }
 

@@ -758,6 +758,103 @@ export async function previewOrder(
   };
 }
 
+export async function confirmHighValueOrder(userId: number, confirmationIdRaw: string) {
+  const confirmationId = (confirmationIdRaw ?? '').trim();
+  if (!confirmationId) {
+    throw new CommerceError('Missing confirmation ID.', 400, 'MISSING_CONFIRMATION_ID');
+  }
+
+  const confRows = await db
+    .select()
+    .from(orderConfirmations)
+    .where(eq(orderConfirmations.id, confirmationId))
+    .limit(1);
+
+  if (confRows.length === 0) {
+    throw new CommerceError(
+      'Invalid confirmation ID. Call preview_order to generate a valid preview.',
+      400,
+      'INVALID_CONFIRMATION_ID'
+    );
+  }
+
+  const conf = confRows[0];
+  if (conf.userId !== userId) {
+    throw new CommerceError(
+      'This confirmation ID does not belong to your account.',
+      403,
+      'CONFIRMATION_OWNERSHIP_MISMATCH'
+    );
+  }
+  if (conf.used) {
+    throw new CommerceError(
+      'This confirmation ID has already been used.',
+      409,
+      'CONFIRMATION_ALREADY_USED'
+    );
+  }
+  if (conf.invalidated) {
+    throw new CommerceError(
+      'Your cart changed after preview. Call preview_order again to confirm the updated order.',
+      409,
+      'CONFIRMATION_INVALIDATED'
+    );
+  }
+  if (new Date() > new Date(conf.expiresAt)) {
+    throw new CommerceError(
+      'This confirmation ID has expired. Call preview_order again.',
+      409,
+      'CONFIRMATION_EXPIRED'
+    );
+  }
+
+  const currentCart = await viewCart(userId);
+  if (!currentCart.restaurant || currentCart.items.length === 0) {
+    throw new CommerceError('Your cart is empty.', 400, 'EMPTY_CART');
+  }
+  const payload = conf.payloadJson as { deliveryAddress: string; city: string };
+  const currentHash = computeCartPayloadHash({
+    userId,
+    restaurantId: currentCart.restaurant.id,
+    items: currentCart.items.map((i) => ({
+      dishId: i.dishId,
+      quantity: i.quantity,
+      unitPrice: i.unitPrice,
+    })),
+    deliveryAddress: payload.deliveryAddress,
+    totalAmount: currentCart.totalAmount,
+  });
+
+  if (currentHash !== conf.cartHash) {
+    await db
+      .update(orderConfirmations)
+      .set({ invalidated: true })
+      .where(eq(orderConfirmations.id, conf.id));
+    throw new CommerceError(
+      'Cart payload mismatch: your cart changed since preview_order was issued. Please preview again.',
+      409,
+      'CART_HASH_MISMATCH'
+    );
+  }
+
+  if (conf.requiresHighValueConfirm && !conf.highValueConfirmed) {
+    await db
+      .update(orderConfirmations)
+      .set({ highValueConfirmed: true })
+      .where(and(eq(orderConfirmations.id, conf.id), eq(orderConfirmations.userId, userId)));
+  }
+
+  return {
+    confirmationId: conf.id,
+    highValueConfirmed: true,
+    requiresHighValueConfirm: conf.requiresHighValueConfirm,
+    totalAmount: conf.totalAmount,
+    threshold: HIGH_VALUE_THRESHOLD,
+    expiresAt: new Date(conf.expiresAt).toISOString(),
+    message: `Step 1 of 2 recorded for high-value order (₹${conf.totalAmount}). Submit one final confirmation to place it.`,
+  };
+}
+
 export async function placeOrder(
   userId: number,
   input: {
@@ -820,14 +917,38 @@ export async function placeOrder(
     );
   }
 
-  // Verify high-value double confirmation (> ₹2,000)
-  if (conf.requiresHighValueConfirm && !input.confirmHighValue && !conf.highValueConfirmed) {
-    throw new CommerceError(
-      `High-value order (₹${conf.totalAmount} > ₹${HIGH_VALUE_THRESHOLD}) requires additional explicit high-value confirmation.`,
-      400,
-      'HIGH_VALUE_CONFIRMATION_REQUIRED',
-      { totalAmount: conf.totalAmount, threshold: HIGH_VALUE_THRESHOLD }
-    );
+  // Verify high-value double confirmation (> ₹2,000) CANNOT be satisfied in one step
+  if (conf.requiresHighValueConfirm) {
+    if (!input.confirmHighValue) {
+      throw new CommerceError(
+        `High-value order (₹${conf.totalAmount} > ₹${HIGH_VALUE_THRESHOLD}) requires two-step explicit confirmation (Step ${conf.highValueConfirmed ? 2 : 1} of 2).`,
+        400,
+        'HIGH_VALUE_CONFIRMATION_REQUIRED',
+        {
+          step: conf.highValueConfirmed ? 2 : 1,
+          highValueConfirmed: conf.highValueConfirmed,
+          totalAmount: conf.totalAmount,
+          threshold: HIGH_VALUE_THRESHOLD,
+        }
+      );
+    }
+
+    if (!conf.highValueConfirmed) {
+      // Validate cart hash before persisting Step 1 so a stale cart cannot advance
+      await confirmHighValueOrder(userId, conf.id);
+      throw new CommerceError(
+        `High-value order (₹${conf.totalAmount} > ₹${HIGH_VALUE_THRESHOLD}): Step 1 of 2 confirmed. Re-confirm in a second separate step to place this order.`,
+        409,
+        'HIGH_VALUE_CONFIRMATION_REQUIRED',
+        {
+          step: 1,
+          highValueConfirmed: true,
+          totalAmount: conf.totalAmount,
+          threshold: HIGH_VALUE_THRESHOLD,
+          nextStep: 'Re-confirm in a second separate request with confirmHighValue=true to place this order.',
+        }
+      );
+    }
   }
 
   // Verify current cart EXACTLY matches preview payload hash

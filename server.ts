@@ -31,6 +31,7 @@ import {
   cancelOrder,
   clearCart,
   CommerceError,
+  confirmHighValueOrder,
   getMenu,
   getOrderHistory,
   getUserFavorites,
@@ -626,6 +627,23 @@ app.post('/api/orders/preview', requireAuth, async (req: AuthRequest, res: Respo
   }
 });
 
+const confirmHighValueSchema = z.object({
+  confirmationId: z.string().min(1),
+});
+
+app.post('/api/orders/confirm-high-value', requireAuth, async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    const parsed = confirmHighValueSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Valid confirmationId is required.' });
+      return;
+    }
+    res.json(await confirmHighValueOrder(req.authUser!.id, parsed.data.confirmationId));
+  } catch (err) {
+    next(err);
+  }
+});
+
 const placeOrderSchema = z.object({
   confirmationId: z.string().min(1),
   confirmHighValue: z.boolean().optional(),
@@ -770,6 +788,7 @@ app.post('/api/genie/chat', requireAuth, async (req: AuthRequest, res: Response)
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders?.();
 
     const writeEvent = (event: string, data: unknown) => {
