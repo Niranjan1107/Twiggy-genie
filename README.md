@@ -14,7 +14,7 @@
 ![Gemini](https://img.shields.io/badge/Gemini-3.5_Flash_Lite-8E75B2?logo=googlegemini&logoColor=white)
 ![Tests](https://img.shields.io/badge/tests-17%2F17-brightgreen)
 
-**🌐 Live app:** `ADD-YOUR-LIVE-URL` · **🔌 MCP:** `ADD-YOUR-LIVE-URL/mcp` · **🏗️ Design:** [ARCHITECTURE.md](./ARCHITECTURE.md)
+**🌐 Live app:** https://twiggy-genie-t56t.onrender.com · **🏗️ Design:** [ARCHITECTURE.md](./ARCHITECTURE.md)
 
 </div>
 
